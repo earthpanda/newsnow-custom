@@ -1,7 +1,6 @@
 package com.earthpanda.newsnow
 
 import android.app.Application
-import java.util.concurrent.ConcurrentHashMap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.earthpanda.newsnow.data.ArticleBody
@@ -13,7 +12,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -34,7 +32,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = NewsRepository(application)
     val sources = repository.feeds
     private val history = mutableMapOf<String, List<NewsItem>>()
-    private val unreadable = ConcurrentHashMap.newKeySet<String>()
+    private val unreadable = mutableSetOf<String>()
     private val mutableState = MutableStateFlow(FeedState(sources.firstOrNull()))
     val state = mutableState.asStateFlow()
     private var request: Job? = null
@@ -51,29 +49,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         val cached = history[feed.id]
         if (cached != null && !refresh) {
-            mutableState.value = FeedState(feed, cached)
+            showItems(feed, cached)
             return
         }
 
         mutableState.value = FeedState(feed, cached, loading = true)
         request = viewModelScope.launch {
             try {
-                val items = withContext(Dispatchers.IO) {
-                    repository.load(feed) { verified ->
-                        mutableState.update { current ->
-                            if (current.feed == feed) FeedState(feed, verified.filterNot { it.url in unreadable }, loading = true) else current
-                        }
-                    }
-                }
-                                val readable = items.filterNot { it.url in unreadable }
-                history[feed.id] = readable
-                mutableState.value = FeedState(feed, readable)
+                val items = withContext(Dispatchers.IO) { repository.load(feed) }
+                showItems(feed, items.filterNot { it.url in unreadable })
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 mutableState.value = FeedState(feed, cached, error = error.message ?: "来源加载失败")
             }
         }
+    }
+
+    private fun showItems(feed: Feed, items: List<NewsItem>) {
+        history[feed.id] = items
+        mutableState.value = FeedState(feed, items, error = if (items.isEmpty()) "暂无可读条目" else null)
+        if (items.none { it.url == reading.value.item?.url }) items.firstOrNull()?.let(::read)
     }
 
     fun read(item: NewsItem) {
@@ -85,7 +81,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         reader = viewModelScope.launch {
             try {
                 val article = withContext(Dispatchers.IO) { NewsRepository.article(item) }
-                currentArticle.value = ReadingState(item, article)
+                if (article == null) {
+                    discardUnreadable(item)
+                } else {
+                    currentArticle.value = ReadingState(item, article)
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -105,7 +105,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val index = previous.indexOfFirst { it.url == item.url }
         val remaining = previous.filterNot { it.url == item.url }
         history[feed.id] = remaining
-        mutableState.value = current.copy(items = remaining)
+        mutableState.value = current.copy(items = remaining, error = if (remaining.isEmpty()) "暂无可读条目" else current.error)
         if (remaining.isNotEmpty()) read(remaining[index.coerceIn(0, remaining.lastIndex)])
     }
 }

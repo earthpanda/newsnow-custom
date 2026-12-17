@@ -77,6 +77,12 @@ internal class SourcePageView(
 
     fun focusContent(): Boolean = web.isFocusable && web.requestFocus()
 
+    fun scrollContent(distance: Int): Boolean {
+        if (!web.hasFocus()) return false
+        web.scrollBy(0, distance)
+        return true
+    }
+
     fun goBack(): Boolean {
         if (!web.canGoBack()) return false
         web.goBack()

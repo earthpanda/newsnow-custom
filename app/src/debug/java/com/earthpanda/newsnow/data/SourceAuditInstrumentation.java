@@ -3,6 +3,7 @@ package com.earthpanda.newsnow.data;
 import android.app.Activity;
 import android.app.Instrumentation;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.util.Log;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -11,18 +12,27 @@ import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileReader;
 import java.io.FileWriter;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 public final class SourceAuditInstrumentation extends Instrumentation {
+    private String timingFeed;
+
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
+        timingFeed = arguments.getString("timingFeed");
         start();
     }
 
     @Override public void onStart() {
         Bundle result = new Bundle();
+        if (timingFeed != null) {
+            recordTiming(result);
+            return;
+        }
         File directory = getTargetContext().getFilesDir();
         try (BufferedReader input = new BufferedReader(new FileReader(new File(directory, "audit-input.json")));
              BufferedWriter output = new BufferedWriter(new FileWriter(new File(directory, "audit-output.jsonl")))) {
@@ -41,6 +51,37 @@ public final class SourceAuditInstrumentation extends Instrumentation {
             }
             result.putInt("sources", catalog.length());
             finish(Activity.RESULT_OK, result);
+        } catch (Exception failure) {
+            result.putString("error", failure.toString());
+            finish(Activity.RESULT_CANCELED, result);
+        }
+    }
+
+    private void recordTiming(Bundle result) {
+        try (BufferedReader input = new BufferedReader(new InputStreamReader(
+                getTargetContext().getAssets().open("readable-sources.json"), StandardCharsets.UTF_8))) {
+            StringBuilder value = new StringBuilder();
+            for (String line; (line = input.readLine()) != null;) value.append(line);
+            JSONArray catalog = new JSONArray(value.toString());
+            for (int i = 0; i < catalog.length(); i++) {
+                JSONObject feed = catalog.getJSONObject(i);
+                if (!timingFeed.equals(feed.getString("id"))) continue;
+                long started = SystemClock.elapsedRealtime();
+                PublicSources.ListResult list = PublicSources.read(feed);
+                result.putLong("listMs", SystemClock.elapsedRealtime() - started);
+                result.putInt("items", list.rows().size());
+                if (list.rows().isEmpty()) {
+                    result.putString("listProblem", list.problem());
+                } else {
+                    started = SystemClock.elapsedRealtime();
+                    PublicSources.Detail first = PublicSources.detail(list.rows().get(0));
+                    result.putLong("firstArticleMs", SystemClock.elapsedRealtime() - started);
+                    result.putString("firstArticleKind", first.kind());
+                }
+                finish(Activity.RESULT_OK, result);
+                return;
+            }
+            throw new IllegalArgumentException("Unknown source: " + timingFeed);
         } catch (Exception failure) {
             result.putString("error", failure.toString());
             finish(Activity.RESULT_CANCELED, result);

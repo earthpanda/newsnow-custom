@@ -1,10 +1,11 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="320dp" android:height="180dp" android:viewportWidth="320" android:viewportHeight="180">
     <path android:fillColor="@color/news_icon_background" android:pathData="M0,0H320V180H0Z" />
-    <path android:fillColor="#242027" android:pathData="M160,25A65,65 0,1 1,160 155A65,65 0,1 1,160 25Z" />
-    <group android:scaleX="1.7" android:scaleY="1.7" android:translateX="68.2" android:translateY="-1.8">
-        <path android:strokeColor="#F3EFF3" android:strokeWidth="6" android:strokeLineCap="round"
-            android:pathData="M30,36H43C53,36 55,45 62,49 M30,54H55 M30,72H43C53,72 55,63 62,59" />
-        <path android:fillColor="#F15360" android:pathData="M71,43A11,11 0,1 1,71 65A11,11 0,1 1,71 43Z" />
+    <group android:scaleX="1.8" android:scaleY="1.8" android:translateX="60" android:translateY="-7">
+        <path android:fillColor="#673640" android:pathData="M49,27H76Q81,27 81,32V63Q81,68 76,68H49Q44,68 44,63V32Q44,27 49,27Z" />
+        <path android:fillColor="#AB4858" android:pathData="M42,33H69Q74,33 74,38V69Q74,74 69,74H42Q37,74 37,69V38Q37,33 42,33Z" />
+        <path android:fillColor="#F15360" android:pathData="M35,39H62Q67,39 67,44V75Q67,80 62,80H35Q30,80 30,75V44Q30,39 35,39Z" />
+        <path android:strokeColor="#2C171F" android:strokeWidth="3.5" android:strokeLineCap="round"
+            android:pathData="M38,52H58 M38,60H58 M38,68H51" />
     </group>
 </vector>

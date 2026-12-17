@@ -10,6 +10,8 @@ data class NewsItem(
     val url: String,
     val time: String,
     val image: String,
+    val summary: String = "",
+    val fullText: String = "",
 ) {
     fun writeTo(intent: Intent): Intent = intent
         .putExtra("source", source)
