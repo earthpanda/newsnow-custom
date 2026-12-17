@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp" android:height="180dp" android:viewportWidth="320" android:viewportHeight="180">
+    <path android:fillColor="@color/news_icon_background" android:pathData="M0,0H320V180H0Z" />
+    <path android:fillColor="#242027" android:pathData="M160,25A65,65 0,1 1,160 155A65,65 0,1 1,160 25Z" />
+    <group android:scaleX="1.7" android:scaleY="1.7" android:translateX="68.2" android:translateY="-1.8">
+        <path android:strokeColor="#F3EFF3" android:strokeWidth="6" android:strokeLineCap="round"
+            android:pathData="M30,36H43C53,36 55,45 62,49 M30,54H55 M30,72H43C53,72 55,63 62,59" />
+        <path android:fillColor="#F15360" android:pathData="M71,43A11,11 0,1 1,71 65A11,11 0,1 1,71 43Z" />
+    </group>
+</vector>

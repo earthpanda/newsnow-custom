@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">媒源体</string>
+    <string name="app_description">多源资讯，一屏浏览</string>
+    <string name="loading">加载中</string>
+    <color name="news_icon_background">#151318</color>
+    <style name="Theme.NewsNow" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowBackground">#0D0D10</item>
+        <item name="android:colorAccent">#F15360</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+</resources>
