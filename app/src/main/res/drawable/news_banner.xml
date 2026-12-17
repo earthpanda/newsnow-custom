@@ -1,11 +1,11 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="320dp" android:height="180dp" android:viewportWidth="320" android:viewportHeight="180">
-    <path android:fillColor="@color/news_icon_background" android:pathData="M0,0H320V180H0Z" />
-    <group android:scaleX="1.8" android:scaleY="1.8" android:translateX="60" android:translateY="-7">
-        <path android:fillColor="#673640" android:pathData="M49,27H76Q81,27 81,32V63Q81,68 76,68H49Q44,68 44,63V32Q44,27 49,27Z" />
-        <path android:fillColor="#AB4858" android:pathData="M42,33H69Q74,33 74,38V69Q74,74 69,74H42Q37,74 37,69V38Q37,33 42,33Z" />
-        <path android:fillColor="#F15360" android:pathData="M35,39H62Q67,39 67,44V75Q67,80 62,80H35Q30,80 30,75V44Q30,39 35,39Z" />
-        <path android:strokeColor="#2C171F" android:strokeWidth="3.5" android:strokeLineCap="round"
-            android:pathData="M38,52H58 M38,60H58 M38,68H51" />
-    </group>
-</vector>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape>
+            <size android:width="320dp" android:height="180dp" />
+            <gradient android:angle="315"
+                android:startColor="#223C5B" android:endColor="@color/news_icon_background" />
+        </shape>
+    </item>
+    <item android:width="176dp" android:height="176dp"
+        android:gravity="center" android:drawable="@drawable/news_icon_foreground" />
+</layer-list>

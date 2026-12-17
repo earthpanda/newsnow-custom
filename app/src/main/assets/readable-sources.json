@@ -1,33 +1,5 @@
 [
   {
-    "id": "wallstreetcn-quick",
-    "name": "华尔街见闻 · 快讯",
-    "group": "finance",
-    "kind": "json",
-    "url": "https://api-one-wscn.awtmt.com/apiv1/content/lives?channel=global-channel&limit=30",
-    "rows": "data.items",
-    "title": "title,content_text",
-    "link": "uri",
-    "time": "display_time",
-    "image": "",
-    "description": "content_text",
-    "mode": "brief"
-  },
-  {
-    "id": "wallstreetcn-news",
-    "name": "华尔街见闻 · 最新",
-    "group": "finance",
-    "kind": "json",
-    "url": "https://api-one-wscn.awtmt.com/apiv1/content/information-flow?channel=global-channel&accept=article&limit=30",
-    "rows": "data.items",
-    "title": "resource.title,resource.content_short",
-    "link": "resource.uri",
-    "time": "resource.display_time",
-    "image": "resource.image_uri",
-    "description": "resource.content_short",
-    "mode": ""
-  },
-  {
     "id": "thepaper",
     "name": "澎湃新闻 · 热榜",
     "group": "china",
@@ -65,7 +37,7 @@
     "title": "title",
     "link": "link_info.url",
     "time": "",
-    "image": "",
+    "image": "pic_info.small_img.0,pic_info.big_img.0",
     "description": "desc",
     "mode": ""
   },
@@ -81,6 +53,34 @@
     "time": "",
     "image": "imgsrc",
     "description": "",
+    "mode": ""
+  },
+  {
+    "id": "wallstreetcn-quick",
+    "name": "华尔街见闻 · 快讯",
+    "group": "finance",
+    "kind": "json",
+    "url": "https://api-one-wscn.awtmt.com/apiv1/content/lives?channel=global-channel&limit=30",
+    "rows": "data.items",
+    "title": "title,content_text",
+    "link": "uri",
+    "time": "display_time",
+    "image": "",
+    "description": "content_text",
+    "mode": "brief"
+  },
+  {
+    "id": "wallstreetcn-news",
+    "name": "华尔街见闻 · 最新",
+    "group": "finance",
+    "kind": "json",
+    "url": "https://api-one-wscn.awtmt.com/apiv1/content/information-flow?channel=global-channel&accept=article&limit=30",
+    "rows": "data.items",
+    "title": "resource.title,resource.content_short",
+    "link": "resource.uri",
+    "time": "resource.display_time",
+    "image": "resource.image_uri",
+    "description": "resource.content_short",
     "mode": ""
   },
   {

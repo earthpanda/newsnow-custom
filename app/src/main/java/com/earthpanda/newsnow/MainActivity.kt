@@ -25,6 +25,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.RecyclerView
+import com.earthpanda.newsnow.homecontent.HomeNews
 import com.earthpanda.newsnow.model.Feed
 import com.earthpanda.newsnow.model.NewsItem
 import com.earthpanda.newsnow.updater.AppUpdater
@@ -63,6 +64,7 @@ class MainActivity : TvActivity() {
     private var sourceButton: View? = null
     private var lastRowUrl: String? = null
     private var pendingRowFocus: String? = null
+    private var openingArticle: String? = null
     private var sourceSelection: Job? = null
     private var articleSelection: Job? = null
     private var highlightedSource: TextView? = null
@@ -190,8 +192,10 @@ class MainActivity : TvActivity() {
         })
 
         sourceAdapter.submit(model.sources)
-        focusSource()
-        model.select(current)
+        if (!openContent(intent)) {
+            focusSource()
+            model.select(current)
+        }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 scheduleThumbnails()
@@ -206,6 +210,27 @@ class MainActivity : TvActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (::sources.isInitialized) openContent(intent)
+    }
+
+    private fun openContent(intent: Intent): Boolean {
+        if (intent.action != Intent.ACTION_VIEW) return false
+        val target = HomeNews.target(this, intent.getStringExtra(HomeNews.ACTION_EXTRA)) ?: return false
+        sourceSelection?.cancel()
+        articleSelection?.cancel()
+        pendingRowFocus = null
+        openingArticle = target.article?.url
+        if (target.article == null) {
+            sources.focusPosition(sourceAdapter.items.indexOf(target.feed))
+        }
+        model.select(target.feed, target = target.article)
+        if (target.article != null) renderList(model.state.value)
+        return true
     }
 
     override fun onStart() {
@@ -244,6 +269,10 @@ class MainActivity : TvActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN && ::reader.isInitialized) {
+            if (openingArticle != null && event.keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT) {
+                openingArticle = null
+                pendingRowFocus = null
+            }
             val handled = when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_LEFT -> focusPreviousPane()
                 KeyEvent.KEYCODE_DPAD_RIGHT -> when {
@@ -343,7 +372,7 @@ class MainActivity : TvActivity() {
             }
         }
         control.setOnFocusChangeListener { view, focused ->
-            if (!focused || pendingRowFocus != null) return@setOnFocusChangeListener
+            if (!focused || pendingRowFocus != null || openingArticle != null) return@setOnFocusChangeListener
             sourceSelection?.cancel()
             if (feed != current) sourceSelection = lifecycleScope.launch {
                 delay(SELECTION_DELAY_MS)
@@ -421,7 +450,11 @@ class MainActivity : TvActivity() {
 
         val next = items.orEmpty()
         val focusedUrl = (rows.findFocus()?.tag as? NewsItem)?.url
-        if (!changed && focusedUrl != null && next.isNotEmpty() && next.none { it.url == focusedUrl }) {
+        val targetUrl = openingArticle
+        if (targetUrl != null) {
+            lastRowUrl = targetUrl
+            pendingRowFocus = targetUrl
+        } else if (!changed && focusedUrl != null && next.isNotEmpty() && next.none { it.url == focusedUrl }) {
             val previousIndex = articleAdapter.items.indexOfFirst { it.url == focusedUrl }
             val replacement = next[previousIndex.coerceIn(0, next.lastIndex)].url
             articleSelection?.cancel()
@@ -433,7 +466,11 @@ class MainActivity : TvActivity() {
         pendingRowFocus?.let { url ->
             rows.post {
                 val position = articleAdapter.items.indexOfFirst { it.url == url }
-                rows.focusPosition(position) { pendingRowFocus == url && !reader.hasFocus() }
+                rows.focusPosition(position) { pendingRowFocus == url && (openingArticle == url || !reader.hasFocus()) }
+                if (openingArticle == url && (rows.findFocus()?.tag as? NewsItem)?.url == url) {
+                    openingArticle = null
+                    pendingRowFocus = null
+                }
             }
         }
         highlightRow()
@@ -454,6 +491,7 @@ class MainActivity : TvActivity() {
             if (!focused) return@setOnFocusChangeListener
             val pending = pendingRowFocus
             if (pending != null && pending != item.url) return@setOnFocusChangeListener
+            if (openingArticle == item.url) openingArticle = null
             pendingRowFocus = null
             lastRowUrl = item.url
             articleSelection?.cancel()

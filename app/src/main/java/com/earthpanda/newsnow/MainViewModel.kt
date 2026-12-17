@@ -29,44 +29,52 @@ data class ReadingState(
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
-    private val repository = NewsRepository(application)
+    private val repository = NewsRepository.shared(application)
     val sources = repository.feeds
-    private val history = mutableMapOf<String, List<NewsItem>>()
     private val mutableState = MutableStateFlow(FeedState(sources.firstOrNull()))
     val state = mutableState.asStateFlow()
     private var request: Job? = null
     private var reader: Job? = null
+    private var linkedArticle: NewsItem? = null
     private val currentArticle = MutableStateFlow(ReadingState())
     val reading = currentArticle.asStateFlow()
 
-    fun select(feed: Feed, refresh: Boolean = false) {
-        if (!refresh && state.value.feed == feed && request?.isActive == true) return
+    fun select(feed: Feed, refresh: Boolean = false, target: NewsItem? = null) {
+        if (target == null && !refresh && state.value.feed == feed && request?.isActive == true) return
         request?.cancel()
+        if (target != null || state.value.feed != feed) linkedArticle = target
         if (state.value.feed != feed) {
             reader?.cancel()
             currentArticle.value = ReadingState()
         }
-        val cached = history[feed.id]
+        val cached = repository.cached(feed)
+        if (target != null) read(target)
         if (cached != null && !refresh) {
-            showItems(feed, cached)
+            showItems(feed, visibleItems(cached))
             return
         }
 
-        mutableState.value = FeedState(feed, cached, loading = true)
+        val visible = visibleItems(cached.orEmpty())
+        mutableState.value = FeedState(feed, visible.takeIf { it.isNotEmpty() }, loading = true)
         request = viewModelScope.launch {
             try {
-                val items = withContext(Dispatchers.IO) { repository.load(feed) }
-                showItems(feed, items)
+                val items = repository.load(feed, if (refresh) 0 else Long.MAX_VALUE)
+                showItems(feed, visibleItems(items))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                mutableState.value = FeedState(feed, cached, error = error.message ?: "来源加载失败")
+                mutableState.value = FeedState(feed, visible.takeIf { it.isNotEmpty() }, error = error.message ?: "来源加载失败")
             }
         }
     }
 
+    private fun visibleItems(items: List<NewsItem>): List<NewsItem> {
+        val listed = items.sortedByDescending { it.image.isNotBlank() }.take(16)
+        val linked = linkedArticle ?: return listed
+        return if (listed.any { it.url == linked.url }) listed else listOf(linked) + listed.take(15)
+    }
+
     private fun showItems(feed: Feed, items: List<NewsItem>) {
-        history[feed.id] = items
         mutableState.value = FeedState(feed, items, error = if (items.isEmpty()) "暂无可读条目" else null)
         if (items.none { it.url == reading.value.item?.url }) items.firstOrNull()?.let { read(it) }
     }

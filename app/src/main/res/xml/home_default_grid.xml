@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<grid title="@string/app_name">
+    <item id="guokr" title="果壳" subtitle="热门源" image="@drawable/home_guokr" actionId="source:guokr" />
+    <item id="geekpark" title="极客公园" image="@drawable/home_geekpark" actionId="source:geekpark" showCaption="true" />
+    <item id="dgtle" title="数字尾巴" image="@drawable/home_dgtle" actionId="source:dgtle" showCaption="true" />
+    <item id="netease-news-1" title="&#x3000;" group="网易新闻" actionId="source:netease-news" imageAsBackground="true" />
+    <item id="netease-news-2" title="&#x3000;" group="网易新闻" actionId="source:netease-news" imageAsBackground="true" />
+    <item id="netease-news-3" title="&#x3000;" group="网易新闻" actionId="source:netease-news" imageAsBackground="true" />
+    <item id="tencent-hot-1" title="&#x3000;" group="腾讯综合早报" actionId="source:tencent-hot" imageAsBackground="true" />
+    <item id="tencent-hot-2" title="&#x3000;" group="腾讯综合早报" actionId="source:tencent-hot" imageAsBackground="true" />
+    <item id="tencent-hot-3" title="&#x3000;" group="腾讯综合早报" actionId="source:tencent-hot" imageAsBackground="true" />
+</grid>
