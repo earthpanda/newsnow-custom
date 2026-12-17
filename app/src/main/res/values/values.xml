@@ -5,8 +5,8 @@
     <color name="news_icon_background">#151318</color>
     <style name="Theme.NewsNow" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:windowBackground">#0D0D10</item>
-        <item name="android:colorAccent">#F15360</item>
+        <item name="android:windowBackground">#1A1819</item>
+        <item name="android:colorAccent">#E6767E</item>
         <item name="android:windowFullscreen">true</item>
         <item name="android:windowActionModeOverlay">true</item>
     </style>

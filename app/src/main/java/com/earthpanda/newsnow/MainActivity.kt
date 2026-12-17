@@ -273,7 +273,7 @@ class MainActivity : TvActivity() {
         isFocusableInTouchMode = true
         maxLines = 2
         ellipsize = TextUtils.TruncateAt.END
-        minimumHeight = pt(48)
+        minimumHeight = pt(52)
     }
 
     private fun bindSource(control: TextView, feed: Feed) {
@@ -442,9 +442,9 @@ class MainActivity : TvActivity() {
             return
         }
 
-        val content = label("", 24).apply {
+        val content = label("", 24, readingInk).apply {
             setPadding(pt(36), 0, pt(36), 0)
-            setLineSpacing(pt(8).toFloat(), 1.15f)
+            setLineSpacing(pt(9).toFloat(), 1.17f)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && body.text.length >= 500) {
             articleLoading.isVisible = true

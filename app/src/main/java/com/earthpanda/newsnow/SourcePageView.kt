@@ -36,6 +36,7 @@ internal class SourcePageView(
         settings.mediaPlaybackRequiresUserGesture = true
         settings.useWideViewPort = true
         settings.loadWithOverviewMode = true
+        settings.textZoom = TV_TEXT_ZOOM
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
                 !NewsRepository.isWebUrl(request.url.toString())

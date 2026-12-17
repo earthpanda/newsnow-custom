@@ -19,13 +19,15 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import kotlin.math.roundToInt
 
-internal val backdrop = Color.rgb(13, 13, 16)
-internal val panel = Color.rgb(22, 22, 27)
-internal val readingPanel = Color.rgb(18, 18, 22)
-internal val divider = Color.rgb(45, 44, 51)
-internal val accent = Color.rgb(241, 83, 96)
-internal val ink = Color.rgb(243, 242, 245)
-internal val muted = Color.rgb(167, 163, 174)
+internal val backdrop = Color.rgb(26, 24, 25)
+internal val panel = Color.rgb(39, 36, 39)
+internal val readingPanel = Color.rgb(35, 32, 33)
+internal val divider = Color.rgb(58, 51, 55)
+internal val accent = Color.rgb(230, 118, 126)
+internal val ink = Color.rgb(240, 231, 225)
+internal val readingInk = Color.rgb(217, 209, 202)
+internal val muted = Color.rgb(176, 164, 163)
+internal const val TV_TEXT_ZOOM = 116
 
 abstract class TvActivity : ComponentActivity() {
     override fun getResources(): Resources = super.getResources().also { res ->
@@ -55,7 +57,7 @@ internal fun View.pad(x: Int, y: Int) = setPadding(context.pt(x), context.pt(y),
 internal fun Context.label(text: CharSequence, size: Int, color: Int = ink, bold: Boolean = false) =
     TextView(this).apply {
         this.text = text
-        setTextSize(TypedValue.COMPLEX_UNIT_PT, size.toFloat())
+        setTextSize(TypedValue.COMPLEX_UNIT_PT, size * TV_TEXT_ZOOM / 100f)
         setTextColor(color)
         if (bold) setTypeface(typeface, Typeface.BOLD)
         setLineSpacing(pt(2).toFloat(), 1.08f)
@@ -68,10 +70,11 @@ internal fun Context.surface(fill: Int, stroke: Int = fill) = GradientDrawable()
 }
 
 internal fun View.remoteControl(selected: Boolean = false, action: () -> Unit) {
-    val normal = if (selected) Color.rgb(62, 31, 39) else panel
+    val selectedFill = Color.rgb(56, 41, 45)
+    val normal = if (selected) selectedFill else panel
     background = StateListDrawable().apply {
-        addState(intArrayOf(android.R.attr.state_focused), context.surface(Color.rgb(53, 29, 36), accent))
-        addState(intArrayOf(android.R.attr.state_activated), context.surface(Color.rgb(54, 29, 37)))
+        addState(intArrayOf(android.R.attr.state_focused), context.surface(Color.rgb(61, 43, 48), accent))
+        addState(intArrayOf(android.R.attr.state_activated), context.surface(selectedFill))
         addState(intArrayOf(), context.surface(normal))
     }
     isFocusable = true

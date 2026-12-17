@@ -26,7 +26,7 @@ internal class ArticleRow(context: Context) : LinearLayout(context) {
         isBaselineAligned = false
         centerItems()
         pad(12, 9)
-        minimumHeight = context.pt(84)
+        minimumHeight = context.pt(90)
         val text = context.column().apply {
             addRow(time)
             addRow(title)
