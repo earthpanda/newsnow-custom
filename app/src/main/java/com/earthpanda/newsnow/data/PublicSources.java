@@ -249,11 +249,13 @@ public final class PublicSources {
             || (!api && !summary.trim().isEmpty() && (text.equals(summary) || (summary.length() >= 50 && text.length() <= summary.length() + 15)))) {
             return new Detail("仅链接", "", "", "详情只有标题、摘要或内容不足", url);
         }
-        Element photo = element.selectFirst("img[data-src],img[src]");
         String image = row.image;
-        if (photo != null) {
+        for (Element photo : element.select("img[data-src],img[src]")) {
             String source = photo.hasAttr("data-src") ? photo.absUrl("data-src") : photo.absUrl("src");
-            if (source.startsWith("https://")) image = source;
+            if (source.startsWith("https://") && !source.contains("/_next/static/")) {
+                image = source;
+                break;
+            }
         }
         return new Detail("正文", text, image, api ? "公开正文接口" : "公开网页正文", url);
     }

@@ -29,10 +29,8 @@ class NewsRepository(context: Context) {
         val list = PublicSources.read(definition)
         check(list.rows().isNotEmpty()) { list.problem().ifBlank { "来源没有返回条目" } }
 
-        return list.rows().take(16).map { row ->
-            val image = row.image().ifBlank { cachedArticle(row.url())?.image.orEmpty() }
-            NewsItem(feed.label, row.title(), row.url(), formattedTime(row.time()), image, row.summary(), row.fullText())
-        }
+        return list.rows().sortedByDescending { it.image().isNotBlank() }.take(16)
+            .map { row -> NewsItem(feed.label, row.title(), row.url(), formattedTime(row.time()), row.image(), row.summary(), row.fullText()) }
     }
 
     private fun formattedTime(raw: String): String {

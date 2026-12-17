@@ -2,27 +2,34 @@ package com.earthpanda.newsnow
 
 import android.content.Intent
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
+import android.text.PrecomputedText
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.viewModels
 import androidx.core.view.isVisible
+import androidx.leanback.widget.VerticalGridView
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
-import com.earthpanda.newsnow.data.NewsRepository
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.recyclerview.widget.RecyclerView
 import com.earthpanda.newsnow.model.Feed
 import com.earthpanda.newsnow.model.NewsItem
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : TvActivity() {
     private companion object {
@@ -31,14 +38,14 @@ class MainActivity : TvActivity() {
 
     private val model: MainViewModel by viewModels()
     private lateinit var current: Feed
-    private lateinit var sources: LinearLayout
-    private val sourceControls = mutableMapOf<Feed, TextView>()
+    private lateinit var sources: VerticalGridView
+    private lateinit var sourceAdapter: TvColumnAdapter<Feed, TextView>
     private lateinit var listTitle: TextView
     private lateinit var status: TextView
     private lateinit var listLoading: LoadingView
     private lateinit var listProgress: LoadingView
-    private lateinit var rows: LinearLayout
-    private lateinit var listScroll: ScrollView
+    private lateinit var rows: VerticalGridView
+    private lateinit var articleAdapter: TvColumnAdapter<NewsItem, ArticleRow>
     private lateinit var reader: LinearLayout
     private lateinit var readerHost: FrameLayout
     private lateinit var articleLoading: LoadingView
@@ -48,10 +55,14 @@ class MainActivity : TvActivity() {
     private lateinit var article: LinearLayout
     private lateinit var readerScroll: ScrollView
     private var sourceButton: View? = null
-    private var rendered: List<NewsItem>? = null
-    private var lastRowId = View.NO_ID
+    private var lastRowUrl: String? = null
+    private var pendingRowFocus: String? = null
     private var sourceSelection: Job? = null
     private var articleSelection: Job? = null
+    private var highlightedSource: TextView? = null
+    private var highlightedRow: View? = null
+    private var renderedReading: ReadingState? = null
+    private val thumbnailWork = Runnable { loadVisibleThumbnails() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -62,13 +73,21 @@ class MainActivity : TvActivity() {
         }
         current = savedInstanceState?.getString("feed")?.let { id -> model.sources.firstOrNull { it.id == id } } ?: initial
 
-        val shell = line().apply { setBackgroundColor(backdrop); pad(28, 20) }
+        val shell = line().apply {
+            isBaselineAligned = false
+            setBackgroundColor(backdrop)
+            pad(28, 20)
+        }
         val navigation = column().apply {
             addRow(label(getString(R.string.app_name), 26, accent, true).apply { pad(8, 6) })
         }
-        sources = column().apply { setPadding(0, pt(3), pt(3), pt(8)) }
-        navigation.addView(scrolling(sources), LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = pt(9) })
-        shell.addView(navigation, LinearLayout.LayoutParams(0, -1, 12f).apply { marginEnd = pt(18) })
+        sourceAdapter = TvColumnAdapter(Feed::id, ::sourceControl, ::bindSource)
+        sources = tvColumn(12).apply {
+            setPadding(0, pt(3), pt(3), pt(8))
+            adapter = sourceAdapter
+        }
+        navigation.addView(sources, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = pt(9) })
+        shell.addView(navigation, LinearLayout.LayoutParams(0, -1, 11f).apply { marginEnd = pt(18) })
 
         val listing = column()
         val top = line().apply { centerItems(); pad(4, 4); minimumHeight = pt(50) }
@@ -89,15 +108,24 @@ class MainActivity : TvActivity() {
         listing.addView(View(this).apply { setBackgroundColor(divider) },
             LinearLayout.LayoutParams(-1, pt(1)).apply { topMargin = pt(8) })
 
-        rows = column().apply { setPadding(0, pt(8), 0, pt(9)) }
-        listScroll = scrolling(rows).apply { setOnScrollChangeListener { _, _, _, _, _ -> loadVisibleCovers() } }
+        articleAdapter = TvColumnAdapter(NewsItem::url, { ArticleRow(this) }, ::bindArticle, ArticleRow::recycle)
+        rows = tvColumn(16).apply {
+            setPadding(0, pt(8), 0, pt(9))
+            adapter = articleAdapter
+            addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                    if (newState == RecyclerView.SCROLL_STATE_IDLE) scheduleThumbnails()
+                    else removeCallbacks(thumbnailWork)
+                }
+            })
+        }
         listLoading = LoadingView(this)
         val listHost = FrameLayout(this).apply {
-            addView(listScroll, FrameLayout.LayoutParams(-1, -1))
+            addView(rows, FrameLayout.LayoutParams(-1, -1))
             addView(listLoading, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         }
         listing.addView(listHost, LinearLayout.LayoutParams(-1, 0, 1f))
-        shell.addView(listing, LinearLayout.LayoutParams(0, -1, 22f).apply { marginEnd = pt(20) })
+        shell.addView(listing, LinearLayout.LayoutParams(0, -1, 20f).apply { marginEnd = pt(20) })
 
         reader = column().apply { background = surface(readingPanel, divider); clipToOutline = true }
         val header = column().apply { pad(20, 10) }
@@ -110,21 +138,23 @@ class MainActivity : TvActivity() {
 
         article = column().apply { setPadding(pt(20), pt(10), pt(20), pt(22)) }
         readerScroll = scrolling(article).apply {
-            id = View.generateViewId()
-            isFocusable = true
-            descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
+            isFocusable = false
         }
         articleLoading = LoadingView(this)
         readerHost = FrameLayout(this).apply {
+            id = View.generateViewId()
+            isFocusable = true
+            descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
             addView(readerScroll, FrameLayout.LayoutParams(-1, -1))
             addView(articleLoading, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         }
         reader.addView(readerHost, LinearLayout.LayoutParams(-1, 0, 1f))
-        shell.addView(reader, LinearLayout.LayoutParams(0, -1, 66f))
+        shell.addView(reader, LinearLayout.LayoutParams(0, -1, 69f))
         setContentView(shell)
         val readerOutline = surface(Color.TRANSPARENT, accent)
         shell.viewTreeObserver.addOnGlobalFocusChangeListener { _, _ ->
-            reader.foreground = if (reader.hasFocus()) readerOutline else null
+            val outline = if (reader.hasFocus()) readerOutline else null
+            if (reader.foreground !== outline) reader.foreground = outline
             highlightSource()
             highlightRow()
         }
@@ -140,11 +170,23 @@ class MainActivity : TvActivity() {
             }
         })
 
-        createSourceControls()
-        sourceControls[current]?.requestFocus()
+        sourceAdapter.submit(model.sources)
+        focusSource()
         model.select(current)
-        lifecycleScope.launch { model.state.collect(::renderList) }
-        lifecycleScope.launch { model.reading.collect(::renderArticle) }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                scheduleThumbnails()
+                launch { model.state.collect(::renderList) }
+                launch {
+                    model.reading.collectLatest { reading ->
+                        if (renderedReading == reading) return@collectLatest
+                        renderedReading = null
+                        renderArticle(reading)
+                        renderedReading = reading
+                    }
+                }
+            }
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -161,7 +203,7 @@ class MainActivity : TvActivity() {
                         if (sourceSelection?.isActive != true) focusList()
                         true
                     }
-                    listScroll.hasFocus() -> {
+                    rows.hasFocus() -> {
                         if (articleSelection?.isActive != true) focusReader()
                         true
                     }
@@ -169,6 +211,8 @@ class MainActivity : TvActivity() {
                 }
                 KeyEvent.KEYCODE_DPAD_UP -> moveVertically(-1)
                 KeyEvent.KEYCODE_DPAD_DOWN -> moveVertically(1)
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER ->
+                    readerHost.isFocused && sourcePage?.focusContent() == true
                 else -> false
             }
             if (handled) return true
@@ -176,13 +220,25 @@ class MainActivity : TvActivity() {
         return super.dispatchKeyEvent(event)
     }
 
-    private fun focusList() = (rows.findViewById<View>(lastRowId) ?: rows.getChildAt(0))?.requestFocus() == true
+    private fun focusList(): Boolean {
+        val url = lastRowUrl ?: model.reading.value.item?.url
+        val position = articleAdapter.items.indexOfFirst { it.url == url }.coerceAtLeast(0)
+        return rows.focusPosition(position)
+    }
 
-    private fun focusReader() = sourcePage?.focusContent() == true || readerScroll.requestFocus()
+    private fun focusSource(): Boolean {
+        pendingRowFocus = null
+        return sources.focusPosition(sourceAdapter.items.indexOf(current))
+    }
+
+    private fun focusReader(): Boolean {
+        pendingRowFocus = null
+        return readerHost.requestFocus()
+    }
 
     private fun focusPreviousPane(): Boolean = when {
-        reader.hasFocus() -> focusList() || sourceControls[current]?.requestFocus() == true
-        listScroll.hasFocus() -> sourceControls[current]?.requestFocus() == true
+        reader.hasFocus() -> focusList() || focusSource()
+        rows.hasFocus() -> focusSource()
         else -> false
     }
 
@@ -193,13 +249,13 @@ class MainActivity : TvActivity() {
         }
         val column = when {
             sources.hasFocus() -> sources
-            listScroll.hasFocus() -> rows
+            rows.hasFocus() -> rows
             else -> return false
         }
-        val index = column.indexOfChild(column.findFocus())
-        if (index < 0) column.getChildAt(0)?.requestFocus()
-        else column.getChildAt(index + step)?.requestFocus()
-        return true
+        val holder = column.findFocus()?.let(column::findContainingViewHolder)
+        val index = holder?.bindingAdapterPosition ?: column.selectedPosition
+        val count = column.adapter?.itemCount ?: 0
+        return index + step !in 0 until count
     }
 
     private fun scrollReader(step: Int) {
@@ -208,53 +264,83 @@ class MainActivity : TvActivity() {
         if (step > 0 && !readerScroll.canScrollVertically(1)) {
             sourceButton?.requestFocus()
         } else {
-            readerScroll.requestFocus()
+            focusReader()
             readerScroll.scrollBy(0, distance)
         }
     }
 
-    private fun createSourceControls() {
-        for (feed in model.sources) {
-            val control = button(feed.label) {
-                sourceSelection?.cancel()
-                when {
-                    feed != current -> model.select(feed)
-                    model.state.value.error != null -> model.select(feed, refresh = true)
-                    else -> focusList()
-                }
-            }.apply {
-                isFocusableInTouchMode = true
-                maxLines = 2
-                ellipsize = TextUtils.TruncateAt.END
-                minimumHeight = pt(48)
-                setOnFocusChangeListener { view, focused ->
-                    if (!focused) return@setOnFocusChangeListener
-                    sourceSelection?.cancel()
-                    if (feed != current) sourceSelection = lifecycleScope.launch {
-                        delay(SELECTION_DELAY_MS)
-                        if (view.hasFocus()) model.select(feed)
-                    }
-                }
+    private fun sourceControl() = button("") {}.apply {
+        isFocusableInTouchMode = true
+        maxLines = 2
+        ellipsize = TextUtils.TruncateAt.END
+        minimumHeight = pt(48)
+    }
+
+    private fun bindSource(control: TextView, feed: Feed) {
+        control.tag = feed
+        control.text = feed.label
+        styleSource(control, sources.findFocus()?.let { it === control } ?: (feed == current))
+        control.setOnClickListener {
+            pendingRowFocus = null
+            sourceSelection?.cancel()
+            when {
+                feed != current -> model.select(feed)
+                model.state.value.error != null -> model.select(feed, refresh = true)
+                else -> focusList()
             }
-            sourceControls[feed] = control
-            sources.addRow(control, 5)
         }
-        highlightSource()
+        control.setOnFocusChangeListener { view, focused ->
+            if (!focused || pendingRowFocus != null) return@setOnFocusChangeListener
+            sourceSelection?.cancel()
+            if (feed != current) sourceSelection = lifecycleScope.launch {
+                delay(SELECTION_DELAY_MS)
+                if (view.hasFocus() && view.tag == feed) model.select(feed)
+            }
+        }
+    }
+
+    private fun styleSource(control: TextView, active: Boolean) {
+        control.isActivated = active
+        control.setTextColor(if (active) accent else ink)
     }
 
     private fun highlightSource() {
-        val highlighted = sources.findFocus() ?: sourceControls[current]
-        for (control in sourceControls.values) {
-            val active = control == highlighted
-            control.isActivated = active
-            control.setTextColor(if (active) accent else ink)
-        }
+        val selected = (sources.findFocus() as? TextView)
+            ?: sources.findViewHolderForAdapterPosition(sourceAdapter.items.indexOf(current))?.itemView as? TextView
+        if (highlightedSource === selected) return
+        highlightedSource?.let { styleSource(it, false) }
+        selected?.let { styleSource(it, true) }
+        highlightedSource = selected
     }
 
     private fun highlightRow() {
-        val highlighted = (rows.findFocus()?.tag as? NewsItem)?.url ?: model.reading.value.item?.url
+        val selectedUrl = model.reading.value.item?.url
+        val position = articleAdapter.items.indexOfFirst { it.url == selectedUrl }
+        val selected = rows.findFocus()
+            ?: if (position >= 0) rows.findViewHolderForAdapterPosition(position)?.itemView else null
+        if (highlightedRow === selected) return
+        highlightedRow?.isActivated = false
+        selected?.isActivated = true
+        highlightedRow = selected
+        scheduleThumbnails()
+    }
+
+    private fun scheduleThumbnails() {
+        rows.removeCallbacks(thumbnailWork)
+        rows.postDelayed(thumbnailWork, 90)
+    }
+
+    private fun loadVisibleThumbnails() {
+        if (!rows.isShown || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) ||
+            rows.scrollState != RecyclerView.SCROLL_STATE_IDLE) return
+        var started = 0
         for (index in 0 until rows.childCount) {
-            rows.getChildAt(index).let { it.isActivated = (it.tag as? NewsItem)?.url == highlighted }
+            val row = rows.getChildAt(index) as ArticleRow
+            if (row.bottom <= rows.paddingTop || row.top >= rows.height - rows.paddingBottom) continue
+            if (row.loadThumbnail() && ++started == 2) {
+                rows.postOnAnimation(thumbnailWork)
+                return
+            }
         }
     }
 
@@ -266,8 +352,8 @@ class MainActivity : TvActivity() {
             highlightSource()
             listTitle.text = feed.label
             articleSelection?.cancel()
-            lastRowId = View.NO_ID
-            listScroll.scrollTo(0, 0)
+            lastRowUrl = null
+            pendingRowFocus = null
         }
 
         val items = state.items
@@ -280,112 +366,54 @@ class MainActivity : TvActivity() {
             else -> "上次结果"
         }
 
-        if (changed || rendered !== items) {
-            rendered = items
-            updateRows(items.orEmpty())
-        }
-    }
-
-    private fun updateRows(items: List<NewsItem>) {
-        val hadListFocus = listScroll.hasFocus()
+        val next = items.orEmpty()
         val focusedUrl = (rows.findFocus()?.tag as? NewsItem)?.url
-        val selectedUrl = model.reading.value.item?.url
-        val incoming = items.associateBy(NewsItem::url)
-        val existing = mutableMapOf<String, LinearLayout>()
-        for (index in rows.childCount - 1 downTo 0) {
-            val row = rows.getChildAt(index) as? LinearLayout ?: continue
-            val previous = row.tag as NewsItem
-            if (incoming[previous.url] == previous) {
-                existing[previous.url] = row
-            } else {
-                (row.getChildAt(row.childCount - 1) as? ImageView)?.let(CardImageLoader::clear)
-                rows.removeViewAt(index)
-            }
-        }
-        lastRowId = View.NO_ID
-        var originalRow: View? = null
-        for ((index, item) in items.withIndex()) {
-            val row = existing[item.url] ?: itemView(item)
-            if (rows.getChildAt(index) !== row) {
-                if (row.parent === rows) rows.removeView(row)
-                rows.addView(row, index, LinearLayout.LayoutParams(-1, -2).apply { topMargin = pt(5) })
-            }
-            if (item.url == selectedUrl) lastRowId = row.id
-            if (item.url == focusedUrl) originalRow = row
-        }
-        if (lastRowId == View.NO_ID) lastRowId = rows.getChildAt(0)?.id ?: View.NO_ID
-        if (hadListFocus) (originalRow ?: rows.findViewById<View>(lastRowId) ?: listScroll).requestFocus()
-        highlightRow()
-        rows.post { loadVisibleCovers() }
-    }
-
-    private fun loadVisibleCovers() {
-        val top = listScroll.scrollY - pt(100)
-        val bottom = listScroll.scrollY + listScroll.height + pt(170)
-        for (index in 0 until rows.childCount) {
-            val row = rows.getChildAt(index) as? LinearLayout ?: continue
-            if (row.bottom <= top || row.top >= bottom) continue
-            val image = row.getChildAt(row.childCount - 1) as? ImageView ?: continue
-            CardImageLoader.loadPrepared(image)
-        }
-    }
-
-    private fun itemView(item: NewsItem): LinearLayout = line().apply {
-        id = View.generateViewId()
-        tag = item
-        nextFocusRightId = readerScroll.id
-        centerItems()
-        pad(12, 7)
-        minimumHeight = pt(75)
-        val body = column()
-        val metadata = listOf(item.source, item.time).filter(String::isNotBlank).joinToString("  ·  ")
-        body.addRow(label(metadata, 13, muted, true).apply {
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        })
-        body.addRow(label(item.title, 19, ink, true).apply {
-            maxLines = 3
-            ellipsize = TextUtils.TruncateAt.END
-        })
-        addView(body, LinearLayout.LayoutParams(0, -2, 1f))
-        val image = item.image.ifBlank { NewsRepository.cachedArticle(item.url)?.image.orEmpty() }
-        if (image.isNotBlank()) addThumbnail(this, image, defer = true)
-        remoteControl {
+        if (!changed && focusedUrl != null && next.isNotEmpty() && next.none { it.url == focusedUrl }) {
+            val previousIndex = articleAdapter.items.indexOfFirst { it.url == focusedUrl }
+            val replacement = next[previousIndex.coerceIn(0, next.lastIndex)].url
             articleSelection?.cancel()
-            lastRowId = id
-            model.read(item)
+            lastRowUrl = replacement
+            pendingRowFocus = replacement
+        }
+        articleAdapter.submit(next)
+        if (changed) rows.selectedPosition = 0
+        pendingRowFocus?.let { url ->
+            rows.post {
+                val position = articleAdapter.items.indexOfFirst { it.url == url }
+                rows.focusPosition(position) { pendingRowFocus == url && !reader.hasFocus() }
+            }
+        }
+        highlightRow()
+    }
+
+    private fun bindArticle(row: ArticleRow, item: NewsItem) {
+        row.bind(item)
+        scheduleThumbnails()
+        val highlighted = (rows.findFocus()?.tag as? NewsItem)?.url ?: model.reading.value.item?.url
+        row.isActivated = item.url == highlighted
+        row.setOnClickListener {
+            articleSelection?.cancel()
+            lastRowUrl = item.url
+            model.read(item, retryUnavailable = true)
             focusReader()
         }
-        setOnFocusChangeListener { _, selected ->
-            if (selected) {
-                lastRowId = id
-                articleSelection?.cancel()
-                if (item.url != model.reading.value.item?.url) articleSelection = lifecycleScope.launch {
-                    delay(SELECTION_DELAY_MS)
-                    if (hasFocus()) model.read(item)
-                }
+        row.setOnFocusChangeListener { view, focused ->
+            if (!focused) return@setOnFocusChangeListener
+            val pending = pendingRowFocus
+            if (pending != null && pending != item.url) return@setOnFocusChangeListener
+            pendingRowFocus = null
+            lastRowUrl = item.url
+            articleSelection?.cancel()
+            if (item.url != model.reading.value.item?.url) articleSelection = lifecycleScope.launch {
+                delay(SELECTION_DELAY_MS)
+                if (view.hasFocus() && view.tag == item) model.read(item)
             }
         }
     }
 
-    private fun addThumbnail(row: LinearLayout, url: String, defer: Boolean) {
-        row.addView(cover(url, defer), LinearLayout.LayoutParams(pt(116), pt(65)).apply { marginStart = pt(9) })
-    }
-
-    private fun fillSelectedThumbnail(item: NewsItem, url: String) {
-        if (item.image.isNotBlank() || url.isBlank()) return
-        for (index in 0 until rows.childCount) {
-            val row = rows.getChildAt(index) as LinearLayout
-            if ((row.tag as NewsItem).url != item.url) continue
-            if (row.getChildAt(row.childCount - 1) !is ImageView) addThumbnail(row, url, defer = false)
-            return
-        }
-    }
-
-    private fun renderArticle(state: ReadingState) {
-        val hadReaderFocus = reader.hasFocus()
+    private suspend fun renderArticle(state: ReadingState) {
+        if (reader.hasFocus()) focusReader()
         releaseSourcePage()
-        if (hadReaderFocus) readerScroll.requestFocus()
         article.removeAllViews()
         sourceButton = null
         readerScroll.scrollTo(0, 0)
@@ -400,16 +428,13 @@ class MainActivity : TvActivity() {
             if (state.unavailable) article.addRow(label("当前没有可阅读的正文", 20, muted), 22)
             return
         }
-        fillSelectedThumbnail(item, body.image)
-
         if (body.webUrl.isNotBlank()) {
             val page = SourcePageView(
                 this, body.webUrl, requireContent = true,
                 onReady = {
-                    if (readerScroll.hasFocus()) sourcePage?.focusContent()
                     readerScroll.visibility = View.INVISIBLE
                 },
-                onFailure = { model.discardUnreadable(item) },
+                onFailure = { model.markUnavailable(item) },
             )
             sourcePage = page
             readerHost.addView(page, FrameLayout.LayoutParams(-1, -1))
@@ -417,13 +442,24 @@ class MainActivity : TvActivity() {
             return
         }
 
+        val content = label("", 24).apply {
+            setPadding(pt(36), 0, pt(36), 0)
+            setLineSpacing(pt(8).toFloat(), 1.15f)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && body.text.length >= 500) {
+            articleLoading.isVisible = true
+            val metrics = content.textMetricsParams
+            content.text = withContext(Dispatchers.Default) { PrecomputedText.create(body.text, metrics) }
+            articleLoading.isVisible = false
+        } else {
+            content.text = body.text
+        }
         val image = body.image.ifBlank { item.image }
         if (image.isNotBlank()) {
-            article.addView(ArticleCoverView(this, image), LinearLayout.LayoutParams(-1, pt(375)))
+            val fallback = item.image.takeIf { it.isNotBlank() && it != image }
+            article.addView(ArticleCoverView(this, image, fallback), LinearLayout.LayoutParams(-1, pt(375)))
         }
-        article.addRow(label(body.text, 23).apply {
-            setLineSpacing(pt(8).toFloat(), 1.15f)
-        }, 22)
+        article.addRow(content, 22)
         val openSource = button("打开来源网页") {
             startActivity(item.writeTo(Intent(this, WebArticleActivity::class.java)))
         }
@@ -432,6 +468,7 @@ class MainActivity : TvActivity() {
     }
 
     override fun onDestroy() {
+        if (::rows.isInitialized) rows.removeCallbacks(thumbnailWork)
         if (sourcePage != null) releaseSourcePage()
         super.onDestroy()
     }

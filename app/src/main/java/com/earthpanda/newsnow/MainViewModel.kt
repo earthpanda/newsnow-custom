@@ -32,7 +32,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = NewsRepository(application)
     val sources = repository.feeds
     private val history = mutableMapOf<String, List<NewsItem>>()
-    private val unreadable = mutableSetOf<String>()
     private val mutableState = MutableStateFlow(FeedState(sources.firstOrNull()))
     val state = mutableState.asStateFlow()
     private var request: Job? = null
@@ -57,7 +56,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         request = viewModelScope.launch {
             try {
                 val items = withContext(Dispatchers.IO) { repository.load(feed) }
-                showItems(feed, items.filterNot { it.url in unreadable })
+                showItems(feed, items)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -69,43 +68,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun showItems(feed: Feed, items: List<NewsItem>) {
         history[feed.id] = items
         mutableState.value = FeedState(feed, items, error = if (items.isEmpty()) "暂无可读条目" else null)
-        if (items.none { it.url == reading.value.item?.url }) items.firstOrNull()?.let(::read)
+        if (items.none { it.url == reading.value.item?.url }) items.firstOrNull()?.let { read(it) }
     }
 
-    fun read(item: NewsItem) {
-        if (currentArticle.value.item?.url == item.url) return
+    fun read(item: NewsItem, retryUnavailable: Boolean = false) {
+        val current = currentArticle.value
+        if (current.item?.url == item.url && !(retryUnavailable && current.unavailable)) return
         reader?.cancel()
         val cached = NewsRepository.cachedArticle(item.url)
         currentArticle.value = ReadingState(item, cached)
         if (cached != null) return
         reader = viewModelScope.launch {
-            try {
-                val article = withContext(Dispatchers.IO) { NewsRepository.article(item) }
-                if (article == null) {
-                    discardUnreadable(item)
-                } else {
-                    currentArticle.value = ReadingState(item, article)
-                }
+            val article = try {
+                withContext(Dispatchers.IO) { NewsRepository.article(item) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                currentArticle.value = ReadingState(item, unavailable = true)
+                null
             }
+            currentArticle.value = ReadingState(item, article, unavailable = article == null)
         }
     }
 
-    fun discardUnreadable(item: NewsItem) {
+    fun markUnavailable(item: NewsItem) {
         if (currentArticle.value.item?.url != item.url) return
-        unreadable.add(item.url)
-        reader?.cancel()
-        currentArticle.value = ReadingState()
-        val current = mutableState.value
-        val feed = current.feed ?: return
-        val previous = current.items.orEmpty()
-        val index = previous.indexOfFirst { it.url == item.url }
-        val remaining = previous.filterNot { it.url == item.url }
-        history[feed.id] = remaining
-        mutableState.value = current.copy(items = remaining, error = if (remaining.isEmpty()) "暂无可读条目" else current.error)
-        if (remaining.isNotEmpty()) read(remaining[index.coerceIn(0, remaining.lastIndex)])
+        currentArticle.value = ReadingState(item, unavailable = true)
     }
 }

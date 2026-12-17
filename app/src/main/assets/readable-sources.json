@@ -37,7 +37,7 @@
     "title": "name",
     "link": "https://www.thepaper.cn/newsDetail_forward_{contId}",
     "time": "",
-    "image": "",
+    "image": "pic,smallPic",
     "description": "",
     "mode": ""
   },

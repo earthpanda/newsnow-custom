@@ -24,7 +24,7 @@ import com.bumptech.glide.load.engine.GlideException
 import com.bumptech.glide.request.RequestListener
 import com.bumptech.glide.request.target.Target
 
-internal class ArticleCoverView(context: Context, private val url: String) : FrameLayout(context) {
+internal class ArticleCoverView(context: Context, private val url: String, private val fallbackUrl: String?) : FrameLayout(context) {
     private data class Fade(val bounds: RectF, val shader: LinearGradient)
 
     private val imageRequests = Glide.with(context)
@@ -45,32 +45,39 @@ internal class ArticleCoverView(context: Context, private val url: String) : Fra
         addView(farBackdrop, LayoutParams(-1, -1))
         addView(nearBackdrop, LayoutParams(-1, -1))
         addView(picture, LayoutParams(-1, -1))
+        visibility = View.GONE
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        imageRequests.load(url).dontTransform().dontAnimate()
-            .listener(object : RequestListener<Drawable> {
-                override fun onLoadFailed(e: GlideException?, model: Any?, target: Target<Drawable>, isFirstResource: Boolean) = false
-
-                override fun onResourceReady(
-                    resource: Drawable, model: Any, target: Target<Drawable>?, dataSource: DataSource, isFirstResource: Boolean,
-                ): Boolean {
-                    val height = resource.intrinsicHeight
-                    ratio = if (height > 0) resource.intrinsicWidth.toFloat() / height else 0f
-                    farBackdrop.setSource(resource)
-                    nearBackdrop.setSource(resource)
-                    updateFade()
-                    return false
-                }
-            })
-            .into(picture)
+        val request = coverRequest(url)
+        fallbackUrl?.let { request.error(coverRequest(it)) }
+        request.into(picture)
     }
+
+    private fun coverRequest(source: String) = imageRequests.load(source)
+        .override(context.pt(1240), context.pt(375)).dontTransform().dontAnimate()
+        .listener(object : RequestListener<Drawable> {
+            override fun onLoadFailed(e: GlideException?, model: Any?, target: Target<Drawable>, isFirstResource: Boolean) = false
+
+            override fun onResourceReady(
+                resource: Drawable, model: Any, target: Target<Drawable>?, dataSource: DataSource, isFirstResource: Boolean,
+            ): Boolean {
+                val height = resource.intrinsicHeight
+                ratio = if (height > 0) resource.intrinsicWidth.toFloat() / height else 0f
+                farBackdrop.setSource(resource)
+                nearBackdrop.setSource(resource)
+                visibility = View.VISIBLE
+                updateFade()
+                return false
+            }
+        })
 
     override fun onDetachedFromWindow() {
         farBackdrop.setSource(null)
         nearBackdrop.setSource(null)
         imageRequests.clear(picture)
+        visibility = View.GONE
         super.onDetachedFromWindow()
     }
 

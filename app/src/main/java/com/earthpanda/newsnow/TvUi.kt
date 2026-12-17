@@ -1,6 +1,5 @@
 package com.earthpanda.newsnow
 
-import android.app.Activity
 import android.content.Context
 import android.content.res.Resources
 import android.graphics.Color
@@ -11,7 +10,6 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -98,14 +96,6 @@ internal fun Context.scrolling(content: View) = ScrollView(this).apply {
     clipToPadding = false
     isVerticalScrollBarEnabled = true
     addView(content, android.widget.FrameLayout.LayoutParams(-1, -2))
-}
-
-internal fun Activity.cover(url: String, defer: Boolean = false) = ImageView(this).apply {
-    background = surface(Color.rgb(32, 31, 37))
-    clipToOutline = true
-    scaleType = ImageView.ScaleType.CENTER_CROP
-    CardImageLoader.prepare(this, url)
-    if (!defer) CardImageLoader.loadPrepared(this)
 }
 
 internal fun LinearLayout.centerItems() { gravity = Gravity.CENTER_VERTICAL }
