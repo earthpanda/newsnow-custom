@@ -1,6 +1,8 @@
 package com.earthpanda.newsnow
 
+import android.app.Dialog
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -11,6 +13,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -24,6 +27,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.RecyclerView
 import com.earthpanda.newsnow.model.Feed
 import com.earthpanda.newsnow.model.NewsItem
+import com.earthpanda.newsnow.updater.AppUpdater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -34,10 +38,12 @@ import kotlinx.coroutines.withContext
 class MainActivity : TvActivity() {
     private companion object {
         const val SELECTION_DELAY_MS = 500L
+        const val UPDATE_REPOSITORY = "earthpanda/newsnow-custom"
     }
 
     private val model: MainViewModel by viewModels()
     private lateinit var current: Feed
+    private lateinit var settingsControl: ImageView
     private lateinit var sources: VerticalGridView
     private lateinit var sourceAdapter: TvColumnAdapter<Feed, TextView>
     private lateinit var listTitle: TextView
@@ -66,6 +72,7 @@ class MainActivity : TvActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        lifecycleScope.launch(Dispatchers.IO) { AppUpdater.cleanupInstalled(applicationContext) }
         val initial = model.state.value.feed
         if (initial == null) {
             setContentView(label("暂无已验证的正文来源", 26).apply { setBackgroundColor(backdrop); pad(34, 26) })
@@ -78,8 +85,20 @@ class MainActivity : TvActivity() {
             setBackgroundColor(backdrop)
             pad(28, 20)
         }
+        settingsControl = ImageView(this).apply {
+            contentDescription = getString(R.string.settings)
+            setImageResource(R.drawable.ic_settings)
+            imageTintList = ColorStateList.valueOf(ink)
+            pad(8, 8)
+            remoteControl { showSettings() }
+        }
         val navigation = column().apply {
-            addRow(label(getString(R.string.app_name), 26, accent, true).apply { pad(8, 6) })
+            addRow(line().apply {
+                centerItems()
+                addView(label(getString(R.string.app_name), 26, accent, true).apply { pad(8, 6) },
+                    LinearLayout.LayoutParams(0, -2, 1f))
+                addView(settingsControl, LinearLayout.LayoutParams(pt(44), pt(44)).apply { marginEnd = pt(3) })
+            })
         }
         sourceAdapter = TvColumnAdapter(Feed::id, ::sourceControl, ::bindSource)
         sources = tvColumn(12).apply {
@@ -189,6 +208,35 @@ class MainActivity : TvActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        AppUpdater.checkAndPrompt(this, lifecycleScope, UPDATE_REPOSITORY, interactive = false)
+    }
+
+    override fun onStop() {
+        AppUpdater.cancelCheck(this)
+        super.onStop()
+    }
+
+    private fun showSettings() {
+        val dialog = Dialog(this)
+        val check = button(getString(R.string.check_for_updates)) {
+            AppUpdater.checkAndPrompt(this, lifecycleScope, UPDATE_REPOSITORY)
+        }
+        dialog.setContentView(column().apply {
+            background = surface(readingPanel, divider)
+            pad(26, 22)
+            addRow(label(getString(R.string.settings), 26, ink, true))
+            addRow(label(getString(R.string.current_version, AppUpdater.currentVersion(this@MainActivity)), 19, muted), 12)
+            addRow(check, 20)
+        })
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.setCanceledOnTouchOutside(false)
+        dialog.show()
+        dialog.window?.setLayout(pt(440), ViewGroup.LayoutParams.WRAP_CONTENT)
+        check.requestFocus()
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         if (::current.isInitialized) outState.putString("feed", current.id)
         super.onSaveInstanceState(outState)
@@ -243,6 +291,10 @@ class MainActivity : TvActivity() {
     }
 
     private fun moveVertically(step: Int): Boolean {
+        if (settingsControl.hasFocus()) {
+            if (step > 0) sources.focusPosition(0)
+            return true
+        }
         if (reader.hasFocus()) {
             scrollReader(step)
             return true
@@ -255,6 +307,7 @@ class MainActivity : TvActivity() {
         val holder = column.findFocus()?.let(column::findContainingViewHolder)
         val index = holder?.bindingAdapterPosition ?: column.selectedPosition
         val count = column.adapter?.itemCount ?: 0
+        if (column === sources && index == 0 && step < 0) return settingsControl.requestFocus()
         return index + step !in 0 until count
     }
 

@@ -13,7 +13,7 @@ internal fun Context.tvColumn(spacing: Int) = VerticalGridView(this).apply {
     setNumColumns(1)
     setVerticalSpacing(pt(spacing))
     setWindowAlignment(BaseGridView.WINDOW_ALIGN_BOTH_EDGE)
-    setFocusScrollStrategy(BaseGridView.FOCUS_SCROLL_ITEM)
+    setFocusScrollStrategy(BaseGridView.FOCUS_SCROLL_ALIGNED)
     setSmoothScrollMaxPendingMoves(3)
     setHasFixedSize(true)
     itemAnimator = null
